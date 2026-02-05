@@ -29,7 +29,7 @@
 
 1. **克隆项目**
    ```bash
-   git clone <repository-url>
+   git clone https://github.com/nia-coding/yijing.git
    cd yijing
    ```
 
@@ -109,6 +109,10 @@ yijing/
 
 - 《周易》原典
 - 传统金钱卦法（三枚铜钱法）
+
+## 🙏 致谢
+
+本项目基于 [ricky-ai/tarot](https://gitee.com/ricky-ai/tarot) 开源项目开发，感谢原作者的贡献。
 
 ## 📄 许可证
 
