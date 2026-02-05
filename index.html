@@ -1,0 +1,1023 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>易经占卜 | Yi Jing Divination</title>
+    <!-- 中文字体 -->
+    <link href="https://fonts.googleapis.com/css2?family=ZCOOL+XiaoWei&family=Noto+Serif+SC:wght@400;700&display=swap" rel="stylesheet">
+    <!-- MediaPipe -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+    <!-- Markdown -->
+    <script src="https://cdn.jsdelivr.net/npm/marked/lib/marked.umd.js" crossorigin="anonymous"></script>
+    <style>
+        :root {
+            --ink-black: #1a1a1a;
+            --paper-white: #f5f0e6;
+            --vermilion: #c41e3a;
+            --gold: #d4a017;
+            --ink-wash: rgba(26, 26, 26, 0.1);
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Noto Serif SC', 'ZCOOL XiaoWei', serif;
+            background: var(--paper-white);
+            background-image: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect fill="%23f5f0e6" width="100" height="100"/><circle fill="%23e8e0d0" cx="50" cy="50" r="1" opacity="0.5"/></svg>');
+            min-height: 100vh;
+            overflow: hidden;
+            color: var(--ink-black);
+        }
+        /* 墨晕背景动画 */
+        #ink-wash-bg {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none;
+            z-index: 0;
+            opacity: 0.3;
+        }
+        /* 主容器 */
+        #app {
+            position: relative;
+            width: 100%;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 1;
+        }
+        /* 标题 */
+        #title {
+            font-family: 'ZCOOL XiaoWei', serif;
+            font-size: clamp(2rem, 6vw, 4rem);
+            color: var(--ink-black);
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.1);
+            margin-bottom: 1rem;
+            letter-spacing: 0.5em;
+            opacity: 0;
+            animation: fadeIn 1s ease-out forwards;
+        }
+        /* 状态文字 */
+        #status {
+            font-size: clamp(1rem, 3vw, 1.5rem);
+            color: #666;
+            margin-bottom: 2rem;
+            text-align: center;
+            min-height: 2em;
+        }
+        /* 进度条 */
+        #progress-container {
+            width: min(300px, 80vw);
+            height: 8px;
+            background: rgba(0,0,0,0.1);
+            border-radius: 4px;
+            overflow: hidden;
+            margin-bottom: 2rem;
+            display: none;
+        }
+        #progress-bar {
+            width: 0%;
+            height: 100%;
+            background: linear-gradient(90deg, var(--gold), var(--vermilion));
+            transition: width 0.1s linear;
+        }
+        /* 铜钱容器 */
+        #coins-container {
+            display: flex;
+            gap: 2rem;
+            margin-bottom: 2rem;
+            perspective: 1000px;
+        }
+        /* 单个铜钱 */
+        .coin {
+            width: clamp(80px, 15vw, 120px);
+            height: clamp(80px, 15vw, 120px);
+            position: relative;
+            transform-style: preserve-3d;
+            transition: transform 0.1s;
+        }
+        .coin-face {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            border-radius: 50%;
+            backface-visibility: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: clamp(1.5rem, 4vw, 2.5rem);
+            box-shadow:
+                0 4px 8px rgba(0,0,0,0.3),
+                inset 0 2px 4px rgba(255,255,255,0.3),
+                inset 0 -2px 4px rgba(0,0,0,0.2);
+        }
+        .coin-front {
+            background: linear-gradient(145deg, #d4a017, #b8860b);
+            color: var(--ink-black);
+        }
+        .coin-front::before {
+            content: '';
+            position: absolute;
+            width: 30%;
+            height: 30%;
+            background: var(--paper-white);
+            border-radius: 2px;
+        }
+        .coin-back {
+            background: linear-gradient(145deg, #c9a227, #a67c00);
+            transform: rotateY(180deg);
+        }
+        .coin-back::after {
+            content: '花';
+            font-family: 'ZCOOL XiaoWei', serif;
+        }
+        /* 铜钱翻转动画 */
+        @keyframes coinFlip {
+            0% { transform: rotateX(0deg) translateY(0); }
+            25% { transform: rotateX(720deg) translateY(-100px); }
+            50% { transform: rotateX(1440deg) translateY(-50px); }
+            75% { transform: rotateX(2160deg) translateY(-20px); }
+            100% { transform: rotateX(var(--final-rotation)) translateY(0); }
+        }
+        .coin.flipping {
+            animation: coinFlip 1.5s cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards;
+        }
+        /* 卦象显示区 */
+        #hexagram-display {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 0.5rem;
+            margin: 2rem 0;
+        }
+        /* 爻线 */
+        .yao-line {
+            display: flex;
+            gap: 1rem;
+            align-items: center;
+            opacity: 0;
+            transform: translateX(-20px);
+        }
+        .yao-line.visible {
+            animation: yaoAppear 0.5s ease-out forwards;
+        }
+        @keyframes yaoAppear {
+            to { opacity: 1; transform: translateX(0); }
+        }
+        .yao-svg {
+            width: clamp(100px, 25vw, 200px);
+            height: 20px;
+        }
+        .yao-svg line {
+            stroke: var(--ink-black);
+            stroke-width: 4;
+            stroke-linecap: round;
+        }
+        .yao-label {
+            font-size: 0.9rem;
+            color: #888;
+            width: 4em;
+        }
+        .yao-changing {
+            position: relative;
+        }
+        .yao-changing::after {
+            content: '○';
+            position: absolute;
+            right: -1.5em;
+            color: var(--vermilion);
+            font-size: 1.2rem;
+        }
+        /* 卦名显示 */
+        #hexagram-name {
+            font-family: 'ZCOOL XiaoWei', serif;
+            font-size: clamp(2rem, 5vw, 3rem);
+            color: var(--ink-black);
+            margin-top: 1rem;
+            opacity: 0;
+        }
+        #hexagram-name.visible {
+            animation: fadeIn 1s ease-out forwards;
+        }
+        #hexagram-title {
+            font-size: 1.2rem;
+            color: #666;
+            margin-top: 0.5rem;
+        }
+        /* 变卦显示 */
+        #changed-hexagram {
+            margin-top: 1rem;
+            padding: 1rem;
+            background: rgba(196, 30, 58, 0.05);
+            border-left: 3px solid var(--vermilion);
+            border-radius: 0 8px 8px 0;
+            display: none;
+        }
+        /* 印章效果 */
+        #seal {
+            position: absolute;
+            bottom: 20%;
+            right: 10%;
+            width: clamp(60px, 10vw, 100px);
+            height: clamp(60px, 10vw, 100px);
+            opacity: 0;
+            transform: scale(1.5) rotate(-15deg);
+        }
+        #seal.visible {
+            animation: sealStamp 0.5s cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards;
+        }
+        @keyframes sealStamp {
+            0% { opacity: 0; transform: scale(1.5) rotate(-15deg); }
+            50% { opacity: 1; transform: scale(0.9) rotate(-15deg); }
+            100% { opacity: 1; transform: scale(1) rotate(-15deg); }
+        }
+        #seal svg {
+            width: 100%;
+            height: 100%;
+        }
+        /* 摄像头预览 */
+        #webcam {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            width: clamp(120px, 15vw, 180px);
+            height: clamp(90px, 11vw, 135px);
+            border: 2px solid var(--gold);
+            border-radius: 8px;
+            transform: scaleX(-1);
+            opacity: 0.7;
+            z-index: 100;
+        }
+        /* 手势光标 */
+        #hand-cursor {
+            position: fixed;
+            width: 30px;
+            height: 30px;
+            border: 3px solid var(--gold);
+            border-radius: 50%;
+            pointer-events: none;
+            z-index: 1000;
+            transform: translate(-50%, -50%);
+            display: none;
+            box-shadow: 0 0 20px rgba(212, 160, 23, 0.5);
+        }
+        /* 粒子效果 */
+        .particle {
+            position: fixed;
+            pointer-events: none;
+            z-index: 999;
+            border-radius: 50%;
+        }
+        @keyframes particleRise {
+            0% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+            100% { opacity: 0; transform: translate(-50%, -150px) scale(0.2); }
+        }
+        /* 解读模态框 */
+        #modal {
+            position: fixed;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            background: rgba(0,0,0,0.8);
+            display: none;
+            z-index: 2000;
+            overflow-y: auto;
+        }
+        #modal-content {
+            background: var(--paper-white);
+            max-width: 800px;
+            margin: 5vh auto;
+            padding: 2rem;
+            border-radius: 12px;
+            max-height: 90vh;
+            overflow-y: auto;
+        }
+        #modal-content h2 {
+            font-family: 'ZCOOL XiaoWei', serif;
+            color: var(--vermilion);
+            border-bottom: 2px solid var(--gold);
+            padding-bottom: 0.5rem;
+            margin-bottom: 1rem;
+        }
+        #modal-content h3 { color: var(--ink-black); margin: 1.5rem 0 0.5rem; }
+        #modal-content p { line-height: 1.8; margin-bottom: 1rem; }
+        #modal-content blockquote {
+            border-left: 3px solid var(--gold);
+            padding-left: 1rem;
+            color: #666;
+            font-style: italic;
+        }
+        #close-modal {
+            position: absolute;
+            top: 1rem;
+            right: 1rem;
+            background: none;
+            border: none;
+            font-size: 2rem;
+            cursor: pointer;
+            color: #666;
+        }
+        /* 设置按钮 */
+        #settings-btn {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            width: 40px;
+            height: 40px;
+            background: rgba(255,255,255,0.8);
+            border: 1px solid var(--gold);
+            border-radius: 50%;
+            cursor: pointer;
+            z-index: 100;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: transform 0.3s;
+        }
+        #settings-btn:hover { transform: rotate(90deg); }
+        /* 设置模态框 */
+        #settings-modal {
+            position: fixed;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            background: rgba(0,0,0,0.7);
+            display: none;
+            z-index: 3000;
+        }
+        .settings-content {
+            background: var(--paper-white);
+            max-width: 400px;
+            margin: 15vh auto;
+            padding: 2rem;
+            border-radius: 12px;
+            text-align: center;
+        }
+        .settings-content input {
+            width: 100%;
+            padding: 0.8rem;
+            margin: 1rem 0;
+            border: 1px solid #ccc;
+            border-radius: 6px;
+            font-size: 1rem;
+        }
+        .btn {
+            background: linear-gradient(145deg, var(--gold), #b8860b);
+            color: white;
+            border: none;
+            padding: 0.8rem 2rem;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 1rem;
+            margin: 0.5rem;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+        }
+        .btn-secondary {
+            background: #666;
+        }
+        /* 响应式 */
+        @media (max-width: 768px) {
+            #coins-container { gap: 1rem; }
+            .yao-svg { width: 120px; }
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+        /* 加载遮罩 */
+        #loader {
+            position: fixed;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            background: var(--paper-white);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 5000;
+        }
+        .loader-text {
+            font-family: 'ZCOOL XiaoWei', serif;
+            font-size: 1.5rem;
+            color: var(--ink-black);
+            margin-bottom: 1rem;
+        }
+    </style>
+</head>
+<body>
+    <div id="loader">
+        <div class="loader-text">易经占卜</div>
+        <div id="load-status">正在加载...</div>
+    </div>
+
+    <canvas id="ink-wash-bg"></canvas>
+
+    <div id="app">
+        <h1 id="title">易经占卜</h1>
+        <div id="status">张开手掌，开启问卦之旅</div>
+        <div id="progress-container">
+            <div id="progress-bar"></div>
+        </div>
+
+        <div id="coins-container">
+            <div class="coin" id="coin-0">
+                <div class="coin-face coin-front"></div>
+                <div class="coin-face coin-back"></div>
+            </div>
+            <div class="coin" id="coin-1">
+                <div class="coin-face coin-front"></div>
+                <div class="coin-face coin-back"></div>
+            </div>
+            <div class="coin" id="coin-2">
+                <div class="coin-face coin-front"></div>
+                <div class="coin-face coin-back"></div>
+            </div>
+        </div>
+
+        <div id="hexagram-display"></div>
+        <div id="hexagram-name"></div>
+        <div id="hexagram-title"></div>
+        <div id="changed-hexagram"></div>
+
+        <div id="seal">
+            <svg viewBox="0 0 100 100">
+                <rect x="5" y="5" width="90" height="90" fill="none" stroke="#c41e3a" stroke-width="4"/>
+                <text x="50" y="60" text-anchor="middle" fill="#c41e3a" font-size="40" font-family="ZCOOL XiaoWei">卦</text>
+            </svg>
+        </div>
+    </div>
+
+    <button id="settings-btn">⚙</button>
+    <video id="webcam" playsinline></video>
+    <div id="hand-cursor"></div>
+
+    <div id="modal">
+        <button id="close-modal">&times;</button>
+        <div id="modal-content"></div>
+    </div>
+
+    <div id="settings-modal">
+        <div class="settings-content">
+            <h2 style="color: var(--vermilion);">API 配置</h2>
+            <p>请输入 DeepSeek API Key 以启用 AI 解读</p>
+            <input type="password" id="api-key-input" placeholder="sk-...">
+            <div>
+                <button class="btn" id="save-api-btn">保存</button>
+                <button class="btn btn-secondary" id="close-settings-btn">关闭</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+    // ========== 数据结构 ==========
+    const BAGUA = {
+        '111': { name: '乾', nature: '天', symbol: '☰' },
+        '000': { name: '坤', nature: '地', symbol: '☷' },
+        '100': { name: '震', nature: '雷', symbol: '☳' },
+        '010': { name: '坎', nature: '水', symbol: '☵' },
+        '001': { name: '艮', nature: '山', symbol: '☶' },
+        '011': { name: '巽', nature: '风', symbol: '☴' },
+        '101': { name: '离', nature: '火', symbol: '☲' },
+        '110': { name: '兑', nature: '泽', symbol: '☱' }
+    };
+
+    const YAO_TYPES = {
+        6: { name: '老阴', binary: 0, changes: true, changeTo: 1 },
+        7: { name: '少阳', binary: 1, changes: false, changeTo: 1 },
+        8: { name: '少阴', binary: 0, changes: false, changeTo: 0 },
+        9: { name: '老阳', binary: 1, changes: true, changeTo: 0 }
+    };
+
+    const YAO_NAMES = ['初', '二', '三', '四', '五', '上'];
+
+    // 64卦数据（含爻辞）
+    const HEXAGRAMS = {
+        '111111': { number: 1, name: '乾', title: '乾为天', judgment: '元亨利贞。', lines: ['潜龙勿用。','见龙在田，利见大人。','君子终日乾乾，夕惕若厉，无咎。','或跃在渊，无咎。','飞龙在天，利见大人。','亢龙有悔。'] },
+        '000000': { number: 2, name: '坤', title: '坤为地', judgment: '元亨，利牝马之贞。', lines: ['履霜，坚冰至。','直方大，不习无不利。','含章可贞，或从王事，无成有终。','括囊，无咎无誉。','黄裳，元吉。','龙战于野，其血玄黄。'] },
+        '100010': { number: 3, name: '屯', title: '水雷屯', judgment: '元亨利贞，勿用有攸往，利建侯。', lines: ['磐桓，利居贞，利建侯。','屯如邅如，乘马班如，匪寇婚媾。','即鹿无虞，惟入于林中，君子几不如舍。','乘马班如，求婚媾，往吉，无不利。','屯其膏，小贞吉，大贞凶。','乘马班如，泣血涟如。'] },
+        '010001': { number: 4, name: '蒙', title: '山水蒙', judgment: '亨。匪我求童蒙，童蒙求我。', lines: ['发蒙，利用刑人，用说桎梏，以往吝。','包蒙，吉。纳妇，吉。子克家。','勿用取女，见金夫，不有躬，无攸利。','困蒙，吝。','童蒙，吉。','击蒙，不利为寇，利御寇。'] },
+        '111010': { number: 5, name: '需', title: '水天需', judgment: '有孚，光亨，贞吉。利涉大川。', lines: ['需于郊，利用恒，无咎。','需于沙，小有言，终吉。','需于泥，致寇至。','需于血，出自穴。','需于酒食，贞吉。','入于穴，有不速之客三人来，敬之终吉。'] },
+        '010111': { number: 6, name: '讼', title: '天水讼', judgment: '有孚，窒惕，中吉，终凶。', lines: ['不永所事，小有言，终吉。','不克讼，归而逋，其邑人三百户，无眚。','食旧德，贞厉，终吉。或从王事，无成。','不克讼，复即命，渝安贞，吉。','讼，元吉。','或锡之鞶带，终朝三褫之。'] },
+        '010000': { number: 7, name: '师', title: '地水师', judgment: '贞，丈人吉，无咎。', lines: ['师出以律，否臧凶。','在师中，吉，无咎，王三锡命。','师或舆尸，凶。','师左次，无咎。','田有禽，利执言，无咎。长子帅师，弟子舆尸，贞凶。','大君有命，开国承家，小人勿用。'] },
+        '000010': { number: 8, name: '比', title: '水地比', judgment: '吉。原筮元永贞，无咎。', lines: ['有孚比之，无咎。有孚盈缶，终来有它，吉。','比之自内，贞吉。','比之匪人。','外比之，贞吉。','显比，王用三驱，失前禽，邑人不诫，吉。','比之无首，凶。'] },
+        '111011': { number: 9, name: '小畜', title: '风天小畜', judgment: '亨。密云不雨，自我西郊。', lines: ['复自道，何其咎，吉。','牵复，吉。','舆说辐，夫妻反目。','有孚，血去惕出，无咎。','有孚挛如，富以其邻。','既雨既处，尚德载，妇贞厉，月几望，君子征凶。'] },
+        '110111': { number: 10, name: '履', title: '天泽履', judgment: '履虎尾，不咥人，亨。', lines: ['素履往，无咎。','履道坦坦，幽人贞吉。','眇能视，跛能履，履虎尾，咥人，凶。武人为于大君。','履虎尾，愬愬终吉。','夬履，贞厉。','视履考祥，其旋元吉。'] },
+        '111000': { number: 11, name: '泰', title: '地天泰', judgment: '小往大来，吉亨。', lines: ['拔茅茹，以其汇，征吉。','包荒，用冯河，不遐遗，朋亡，得尚于中行。','无平不陂，无往不复，艰贞无咎，勿恤其孚，于食有福。','翩翩不富，以其邻，不戒以孚。','帝乙归妹，以祉元吉。','城复于隍，勿用师，自邑告命，贞吝。'] },
+        '000111': { number: 12, name: '否', title: '天地否', judgment: '否之匪人，不利君子贞。', lines: ['拔茅茹，以其汇，贞吉，亨。','包承，小人吉，大人否亨。','包羞。','有命无咎，畴离祉。','休否，大人吉。其亡其亡，系于苞桑。','倾否，先否后喜。'] },
+        '101111': { number: 13, name: '同人', title: '天火同人', judgment: '同人于野，亨。利涉大川。', lines: ['同人于门，无咎。','同人于宗，吝。','伏戎于莽，升其高陵，三岁不兴。','乘其墉，弗克攻，吉。','同人先号咷而后笑，大师克相遇。','同人于郊，无悔。'] },
+        '111101': { number: 14, name: '大有', title: '火天大有', judgment: '元亨。', lines: ['无交害，匪咎，艰则无咎。','大车以载，有攸往，无咎。','公用亨于天子，小人弗克。','匪其彭，无咎。','厥孚交如，威如，吉。','自天祐之，吉无不利。'] },
+        '001000': { number: 15, name: '谦', title: '地山谦', judgment: '亨，君子有终。', lines: ['谦谦君子，用涉大川，吉。','鸣谦，贞吉。','劳谦，君子有终，吉。','无不利，撝谦。','不富以其邻，利用侵伐，无不利。','鸣谦，利用行师，征邑国。'] },
+        '000100': { number: 16, name: '豫', title: '雷地豫', judgment: '利建侯行师。', lines: ['鸣豫，凶。','介于石，不终日，贞吉。','盱豫，悔，迟有悔。','由豫，大有得，勿疑，朋盍簪。','贞疾，恒不死。','冥豫，成有渝，无咎。'] },
+        '100110': { number: 17, name: '随', title: '泽雷随', judgment: '元亨利贞，无咎。', lines: ['官有渝，贞吉，出门交有功。','系小子，失丈夫。','系丈夫，失小子，随有求得，利居贞。','随有获，贞凶，有孚在道，以明，何咎。','孚于嘉，吉。','拘系之，乃从维之，王用亨于西山。'] },
+        '011001': { number: 18, name: '蛊', title: '山风蛊', judgment: '元亨，利涉大川。', lines: ['干父之蛊，有子，考无咎，厉终吉。','干母之蛊，不可贞。','干父之蛊，小有悔，无大咎。','裕父之蛊，往见吝。','干父之蛊，用誉。','不事王侯，高尚其事。'] },
+        '110000': { number: 19, name: '临', title: '地泽临', judgment: '元亨利贞。至于八月有凶。', lines: ['咸临，贞吉。','咸临，吉，无不利。','甘临，无攸利，既忧之，无咎。','至临，无咎。','知临，大君之宜，吉。','敦临，吉，无咎。'] },
+        '000011': { number: 20, name: '观', title: '风地观', judgment: '盥而不荐，有孚颙若。', lines: ['童观，小人无咎，君子吝。','窥观，利女贞。','观我生，进退。','观国之光，利用宾于王。','观我生，君子无咎。','观其生，君子无咎。'] },
+        '100101': { number: 21, name: '噬嗑', title: '火雷噬嗑', judgment: '亨。利用狱。', lines: ['屦校灭趾，无咎。','噬肤灭鼻，无咎。','噬腊肉，遇毒，小吝，无咎。','噬干胏，得金矢，利艰贞，吉。','噬干肉，得黄金，贞厉，无咎。','何校灭耳，凶。'] },
+        '101001': { number: 22, name: '贲', title: '山火贲', judgment: '亨。小利有攸往。', lines: ['贲其趾，舍车而徒。','贲其须。','贲如濡如，永贞吉。','贲如皤如，白马翰如，匪寇婚媾。','贲于丘园，束帛戋戋，吝，终吉。','白贲，无咎。'] },
+        '000001': { number: 23, name: '剥', title: '山地剥', judgment: '不利有攸往。', lines: ['剥床以足，蔑贞凶。','剥床以辨，蔑贞凶。','剥之，无咎。','剥床以肤，凶。','贯鱼，以宫人宠，无不利。','硕果不食，君子得舆，小人剥庐。'] },
+        '100000': { number: 24, name: '复', title: '地雷复', judgment: '亨。出入无疾，朋来无咎。', lines: ['不远复，无祗悔，元吉。','休复，吉。','频复，厉，无咎。','中行独复。','敦复，无悔。','迷复，凶，有灾眚。用行师，终有大败，以其国君凶，至于十年不克征。'] },
+        '100111': { number: 25, name: '无妄', title: '天雷无妄', judgment: '元亨利贞。', lines: ['无妄，往吉。','不耕获，不菑畲，则利有攸往。','无妄之灾，或系之牛，行人之得，邑人之灾。','可贞，无咎。','无妄之疾，勿药有喜。','无妄，行有眚，无攸利。'] },
+        '111001': { number: 26, name: '大畜', title: '山天大畜', judgment: '利贞，不家食吉。', lines: ['有厉，利已。','舆说輹。','良马逐，利艰贞，曰闲舆卫，利有攸往。','童牛之牿，元吉。','豮豕之牙，吉。','何天之衢，亨。'] },
+        '100001': { number: 27, name: '颐', title: '山雷颐', judgment: '贞吉。观颐，自求口实。', lines: ['舍尔灵龟，观我朵颐，凶。','颠颐，拂经，于丘颐，征凶。','拂颐，贞凶，十年勿用，无攸利。','颠颐，吉，虎视眈眈，其欲逐逐，无咎。','拂经，居贞吉，不可涉大川。','由颐，厉吉，利涉大川。'] },
+        '011110': { number: 28, name: '大过', title: '泽风大过', judgment: '栋桡，利有攸往，亨。', lines: ['藉用白茅，无咎。','枯杨生稊，老夫得其女妻，无不利。','栋桡，凶。','栋隆，吉，有它吝。','枯杨生华，老妇得其士夫，无咎无誉。','过涉灭顶，凶，无咎。'] },
+        '010010': { number: 29, name: '坎', title: '坎为水', judgment: '习坎，有孚，维心亨。', lines: ['习坎，入于坎窞，凶。','坎有险，求小得。','来之坎坎，险且枕，入于坎窞，勿用。','樽酒簋贰，用缶，纳约自牖，终无咎。','坎不盈，祗既平，无咎。','系用徽纆，寘于丛棘，三岁不得，凶。'] },
+        '101101': { number: 30, name: '离', title: '离为火', judgment: '利贞，亨。畜牝牛，吉。', lines: ['履错然，敬之无咎。','黄离，元吉。','日昃之离，不鼓缶而歌，则大耋之嗟，凶。','突如其来如，焚如，死如，弃如。','出涕沱若，戚嗟若，吉。','王用出征，有嘉折首，获匪其丑，无咎。'] },
+        '001110': { number: 31, name: '咸', title: '泽山咸', judgment: '亨，利贞，取女吉。', lines: ['咸其拇。','咸其腓，凶，居吉。','咸其股，执其随，往吝。','贞吉悔亡，憧憧往来，朋从尔思。','咸其脢，无悔。','咸其辅颊舌。'] },
+        '011100': { number: 32, name: '恒', title: '雷风恒', judgment: '亨，无咎，利贞。', lines: ['浚恒，贞凶，无攸利。','悔亡。','不恒其德，或承之羞，贞吝。','田无禽。','恒其德，贞，妇人吉，夫子凶。','振恒，凶。'] },
+        '001111': { number: 33, name: '遁', title: '天山遁', judgment: '亨，小利贞。', lines: ['遁尾，厉，勿用有攸往。','执之用黄牛之革，莫之胜说。','系遁，有疾厉，畜臣妾吉。','好遁，君子吉，小人否。','嘉遁，贞吉。','肥遁，无不利。'] },
+        '111100': { number: 34, name: '大壮', title: '雷天大壮', judgment: '利贞。', lines: ['壮于趾，征凶，有孚。','贞吉。','小人用壮，君子用罔，贞厉，羝羊触藩，羸其角。','贞吉悔亡，藩决不羸，壮于大舆之輹。','丧羊于易，无悔。','羝羊触藩，不能退，不能遂，无攸利，艰则吉。'] },
+        '000101': { number: 35, name: '晋', title: '火地晋', judgment: '康侯用锡马蕃庶。', lines: ['晋如摧如，贞吉，罔孚裕无咎。','晋如愁如，贞吉，受兹介福，于其王母。','众允，悔亡。','晋如鼫鼠，贞厉。','悔亡，失得勿恤，往吉，无不利。','晋其角，维用伐邑，厉吉无咎，贞吝。'] },
+        '101000': { number: 36, name: '明夷', title: '地火明夷', judgment: '利艰贞。', lines: ['明夷于飞，垂其翼，君子于行，三日不食，有攸往，主人有言。','明夷，夷于左股，用拯马壮，吉。','明夷于南狩，得其大首，不可疾贞。','入于左腹，获明夷之心，于出门庭。','箕子之明夷，利贞。','不明晦，初登于天，后入于地。'] },
+        '101011': { number: 37, name: '家人', title: '风火家人', judgment: '利女贞。', lines: ['闲有家，悔亡。','无攸遂，在中馈，贞吉。','家人嗃嗃，悔厉吉，妇子嘻嘻，终吝。','富家，大吉。','王假有家，勿恤，吉。','有孚威如，终吉。'] },
+        '110101': { number: 38, name: '睽', title: '火泽睽', judgment: '小事吉。', lines: ['悔亡，丧马勿逐，自复，见恶人无咎。','遇主于巷，无咎。','见舆曳，其牛掣，其人天且劓，无初有终。','睽孤，遇元夫，交孚，厉无咎。','悔亡，厥宗噬肤，往何咎。','睽孤，见豕负涂，载鬼一车，先张之弧，后说之弧，匪寇婚媾，往遇雨则吉。'] },
+        '001010': { number: 39, name: '蹇', title: '水山蹇', judgment: '利西南，不利东北。', lines: ['往蹇，来誉。','王臣蹇蹇，匪躬之故。','往蹇来反。','往蹇来连。','大蹇，朋来。','往蹇来硕，吉，利见大人。'] },
+        '010100': { number: 40, name: '解', title: '雷水解', judgment: '利西南，无所往。', lines: ['无咎。','田获三狐，得黄矢，贞吉。','负且乘，致寇至，贞吝。','解而拇，朋至斯孚。','君子维有解，吉，有孚于小人。','公用射隼于高墉之上，获之，无不利。'] },
+        '110001': { number: 41, name: '损', title: '山泽损', judgment: '有孚，元吉，无咎。', lines: ['已事遄往，无咎，酌损之。','利贞，征凶，弗损益之。','三人行则损一人，一人行则得其友。','损其疾，使遄有喜，无咎。','或益之十朋之龟，弗克违，元吉。','弗损益之，无咎，贞吉，利有攸往，得臣无家。'] },
+        '100011': { number: 42, name: '益', title: '风雷益', judgment: '利有攸往，利涉大川。', lines: ['利用为大作，元吉，无咎。','或益之十朋之龟，弗克违，永贞吉，王用享于帝，吉。','益之用凶事，无咎，有孚中行，告公用圭。','中行，告公从，利用为依迁国。','有孚惠心，勿问元吉，有孚惠我德。','莫益之，或击之，立心勿恒，凶。'] },
+        '111110': { number: 43, name: '夬', title: '泽天夬', judgment: '扬于王庭，孚号有厉。', lines: ['壮于前趾，往不胜为咎。','惕号，莫夜有戎，勿恤。','壮于頄，有凶，君子夬夬，独行遇雨，若濡有愠，无咎。','臀无肤，其行次且，牵羊悔亡，闻言不信。','苋陆夬夬，中行无咎。','无号，终有凶。'] },
+        '011111': { number: 44, name: '姤', title: '天风姤', judgment: '女壮，勿用取女。', lines: ['系于金柅，贞吉，有攸往，见凶，羸豕孚蹢躅。','包有鱼，无咎，不利宾。','臀无肤，其行次且，厉，无大咎。','包无鱼，起凶。','以杞包瓜，含章，有陨自天。','姤其角，吝，无咎。'] },
+        '000110': { number: 45, name: '萃', title: '泽地萃', judgment: '亨。王假有庙，利见大人。', lines: ['有孚不终，乃乱乃萃，若号，一握为笑，勿恤，往无咎。','引吉，无咎，孚乃利用禴。','萃如嗟如，无攸利，往无咎，小吝。','大吉，无咎。','萃有位，无咎，匪孚，元永贞，悔亡。','赍咨涕洟，无咎。'] },
+        '011000': { number: 46, name: '升', title: '地风升', judgment: '元亨，用见大人。', lines: ['允升，大吉。','孚乃利用禴，无咎。','升虚邑。','王用亨于岐山，吉，无咎。','贞吉，升阶。','冥升，利于不息之贞。'] },
+        '010110': { number: 47, name: '困', title: '泽水困', judgment: '亨，贞，大人吉，无咎。', lines: ['臀困于株木，入于幽谷，三岁不觌。','困于酒食，朱绂方来，利用享祀，征凶，无咎。','困于石，据于蒺藜，入于其宫，不见其妻，凶。','来徐徐，困于金车，吝，有终。','劓刖，困于赤绂，乃徐有说，利用祭祀。','困于葛藟，于臲卼，曰动悔，有悔，征吉。'] },
+        '011010': { number: 48, name: '井', title: '水风井', judgment: '改邑不改井，无丧无得。', lines: ['井泥不食，旧井无禽。','井谷射鲋，瓮敝漏。','井渫不食，为我心恻，可用汲，王明，并受其福。','井甃，无咎。','井冽，寒泉食。','井收勿幕，有孚元吉。'] },
+        '101110': { number: 49, name: '革', title: '泽火革', judgment: '己日乃孚，元亨利贞。', lines: ['巩用黄牛之革。','己日乃革之，征吉，无咎。','征凶，贞厉，革言三就，有孚。','悔亡，有孚改命，吉。','大人虎变，未占有孚。','君子豹变，小人革面，征凶，居贞吉。'] },
+        '011101': { number: 50, name: '鼎', title: '火风鼎', judgment: '元吉，亨。', lines: ['鼎颠趾，利出否，得妾以其子，无咎。','鼎有实，我仇有疾，不我能即，吉。','鼎耳革，其行塞，雉膏不食，方雨亏悔，终吉。','鼎折足，覆公餗，其形渥，凶。','鼎黄耳金铉，利贞。','鼎玉铉，大吉，无不利。'] },
+        '100100': { number: 51, name: '震', title: '震为雷', judgment: '亨。震来虩虩，笑言哑哑。', lines: ['震来虩虩，后笑言哑哑，吉。','震来厉，亿丧贝，跻于九陵，勿逐，七日得。','震苏苏，震行无眚。','震遂泥。','震往来厉，亿无丧，有事。','震索索，视矍矍，征凶，震不于其躬，于其邻，无咎，婚媾有言。'] },
+        '001001': { number: 52, name: '艮', title: '艮为山', judgment: '艮其背，不获其身。', lines: ['艮其趾，无咎，利永贞。','艮其腓，不拯其随，其心不快。','艮其限，列其夤，厉薰心。','艮其身，无咎。','艮其辅，言有序，悔亡。','敦艮，吉。'] },
+        '001011': { number: 53, name: '渐', title: '风山渐', judgment: '女归吉，利贞。', lines: ['鸿渐于干，小子厉，有言，无咎。','鸿渐于磐，饮食衎衎，吉。','鸿渐于陆，夫征不复，妇孕不育，凶，利御寇。','鸿渐于木，或得其桷，无咎。','鸿渐于陵，妇三岁不孕，终莫之胜，吉。','鸿渐于陆，其羽可用为仪，吉。'] },
+        '110100': { number: 54, name: '归妹', title: '雷泽归妹', judgment: '征凶，无攸利。', lines: ['归妹以娣，跛能履，征吉。','眇能视，利幽人之贞。','归妹以须，反归以娣。','归妹愆期，迟归有时。','帝乙归妹，其君之袂，不如其娣之袂良，月几望，吉。','女承筐无实，士刲羊无血，无攸利。'] },
+        '101100': { number: 55, name: '丰', title: '雷火丰', judgment: '亨，王假之。', lines: ['遇其配主，虽旬无咎，往有尚。','丰其蔀，日中见斗，往得疑疾，有孚发若，吉。','丰其沛，日中见沬，折其右肱，无咎。','丰其蔀，日中见斗，遇其夷主，吉。','来章，有庆誉，吉。','丰其屋，蔀其家，窥其户，阒其无人，三岁不觌，凶。'] },
+        '001101': { number: 56, name: '旅', title: '火山旅', judgment: '小亨，旅贞吉。', lines: ['旅琐琐，斯其所取灾。','旅即次，怀其资，得童仆贞。','旅焚其次，丧其童仆，贞厉。','旅于处，得其资斧，我心不快。','射雉一矢亡，终以誉命。','鸟焚其巢，旅人先笑后号咷，丧牛于易，凶。'] },
+        '011011': { number: 57, name: '巽', title: '巽为风', judgment: '小亨，利有攸往。', lines: ['进退，利武人之贞。','巽在床下，用史巫纷若，吉，无咎。','频巽，吝。','悔亡，田获三品。','贞吉悔亡，无不利，无初有终，先庚三日，后庚三日，吉。','巽在床下，丧其资斧，贞凶。'] },
+        '110110': { number: 58, name: '兑', title: '兑为泽', judgment: '亨，利贞。', lines: ['和兑，吉。','孚兑，吉，悔亡。','来兑，凶。','商兑未宁，介疾有喜。','孚于剥，有厉。','引兑。'] },
+        '010011': { number: 59, name: '涣', title: '风水涣', judgment: '亨。王假有庙，利涉大川。', lines: ['用拯马壮，吉。','涣奔其机，悔亡。','涣其躬，无悔。','涣其群，元吉，涣有丘，匪夷所思。','涣汗其大号，涣王居，无咎。','涣其血，去逖出，无咎。'] },
+        '110010': { number: 60, name: '节', title: '水泽节', judgment: '亨。苦节不可贞。', lines: ['不出户庭，无咎。','不出门庭，凶。','不节若，则嗟若，无咎。','安节，亨。','甘节，吉，往有尚。','苦节，贞凶，悔亡。'] },
+        '110011': { number: 61, name: '中孚', title: '风泽中孚', judgment: '豚鱼吉，利涉大川。', lines: ['虞吉，有它不燕。','鸣鹤在阴，其子和之，我有好爵，吾与尔靡之。','得敌，或鼓或罢，或泣或歌。','月几望，马匹亡，无咎。','有孚挛如，无咎。','翰音登于天，贞凶。'] },
+        '001100': { number: 62, name: '小过', title: '雷山小过', judgment: '亨，利贞，可小事。', lines: ['飞鸟以凶。','过其祖，遇其妣，不及其君，遇其臣，无咎。','弗过防之，从或戕之，凶。','无咎，弗过遇之，往厉必戒，勿用永贞。','密云不雨，自我西郊，公弋取彼在穴。','弗遇过之，飞鸟离之，凶，是谓灾眚。'] },
+        '101010': { number: 63, name: '既济', title: '水火既济', judgment: '亨小，利贞。初吉终乱。', lines: ['曳其轮，濡其尾，无咎。','妇丧其茀，勿逐，七日得。','高宗伐鬼方，三年克之，小人勿用。','繻有衣袽，终日戒。','东邻杀牛，不如西邻之禴祭，实受其福。','濡其首，厉。'] },
+        '010101': { number: 64, name: '未济', title: '火水未济', judgment: '亨，小狐汔济，濡其尾。', lines: ['濡其尾，吝。','曳其轮，贞吉。','未济，征凶，利涉大川。','贞吉悔亡，震用伐鬼方，三年有赏于大国。','贞吉，无悔，君子之光，有孚，吉。','有孚于饮酒，无咎，濡其首，有孚失是。'] }
+    };
+
+    // ========== 游戏状态 ==========
+    const gameState = {
+        currentState: 'IDLE',
+        yaoList: [],
+        currentYaoIndex: 0,
+        hexagram: null,
+        changedHexagram: null,
+        changingLines: [],
+        shakeProgress: 0,
+        palmHoldProgress: 0,
+        handLandmarks: null,
+        prevHandLandmarks: null,
+        shakeCount: 0,
+        lastShakeTime: 0
+    };
+
+    // DOM 元素
+    const $ = id => document.getElementById(id);
+    const loader = $('loader');
+    const loadStatus = $('load-status');
+    const statusEl = $('status');
+    const progressContainer = $('progress-container');
+    const progressBar = $('progress-bar');
+    const coinsContainer = $('coins-container');
+    const hexagramDisplay = $('hexagram-display');
+    const hexagramName = $('hexagram-name');
+    const hexagramTitle = $('hexagram-title');
+    const changedHexagramEl = $('changed-hexagram');
+    const seal = $('seal');
+    const webcam = $('webcam');
+    const handCursor = $('hand-cursor');
+    const modal = $('modal');
+    const modalContent = $('modal-content');
+    const settingsModal = $('settings-modal');
+    const coins = [0,1,2].map(i => $(`coin-${i}`));
+
+    // ========== 手势识别 ==========
+    function isFist(landmarks) {
+        if (!landmarks) return false;
+        const dominated = [8, 12, 16, 20];
+        const bases = [5, 9, 13, 17];
+        let foldedCount = 0;
+        for (let i = 0; i < 4; i++) {
+            const tipY = landmarks[dominated[i]].y;
+            const baseY = landmarks[bases[i]].y;
+            if (tipY > baseY) foldedCount++;
+        }
+        return foldedCount >= 3;
+    }
+
+    function isOpenPalm(landmarks) {
+        if (!landmarks) return false;
+        const tips = [8, 12, 16, 20];
+        const bases = [5, 9, 13, 17];
+        let extendedCount = 0;
+        for (let i = 0; i < 4; i++) {
+            if (landmarks[tips[i]].y < landmarks[bases[i]].y) extendedCount++;
+        }
+        return extendedCount >= 4;
+    }
+
+    function detectShake(current, prev) {
+        if (!current || !prev) return false;
+        const wristCurr = current[0];
+        const wristPrev = prev[0];
+        const dx = Math.abs(wristCurr.x - wristPrev.x);
+        const dy = Math.abs(wristCurr.y - wristPrev.y);
+        return dx > 0.03 || dy > 0.03;
+    }
+
+    // ========== 卦象引擎 ==========
+    function throwCoins() {
+        const results = [];
+        for (let i = 0; i < 3; i++) {
+            results.push(Math.random() < 0.5 ? 2 : 3);
+        }
+        return results.reduce((a, b) => a + b, 0);
+    }
+
+    function calculateHexagram(yaoList) {
+        const binary = yaoList.map(v => YAO_TYPES[v].binary).join('');
+        return HEXAGRAMS[binary] || { name: '未知', title: '未知卦', judgment: '' };
+    }
+
+    function calculateChangedHexagram(yaoList) {
+        const changingLines = [];
+        const changedBinary = yaoList.map((v, i) => {
+            if (YAO_TYPES[v].changes) {
+                changingLines.push(i);
+                return YAO_TYPES[v].changeTo;
+            }
+            return YAO_TYPES[v].binary;
+        }).join('');
+        return { hexagram: HEXAGRAMS[changedBinary], changingLines };
+    }
+
+    // ========== 动画和UI ==========
+    function flipCoins(coinValues) {
+        return new Promise(resolve => {
+            coins.forEach((coin, i) => {
+                const isHead = coinValues[i] === 3;
+                coin.style.setProperty('--final-rotation', isHead ? '0deg' : '180deg');
+                coin.classList.add('flipping');
+            });
+            setTimeout(() => {
+                coins.forEach(c => c.classList.remove('flipping'));
+                resolve();
+            }, 1500);
+        });
+    }
+
+    function createYaoLine(value, index) {
+        const yaoType = YAO_TYPES[value];
+        const isYang = yaoType.binary === 1;
+        const isChanging = yaoType.changes;
+
+        const div = document.createElement('div');
+        div.className = 'yao-line' + (isChanging ? ' yao-changing' : '');
+
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('class', 'yao-svg');
+        svg.setAttribute('viewBox', '0 0 200 20');
+
+        if (isYang) {
+            const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+            line.setAttribute('x1', '10'); line.setAttribute('y1', '10');
+            line.setAttribute('x2', '190'); line.setAttribute('y2', '10');
+            svg.appendChild(line);
+        } else {
+            const line1 = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+            line1.setAttribute('x1', '10'); line1.setAttribute('y1', '10');
+            line1.setAttribute('x2', '85'); line1.setAttribute('y2', '10');
+            const line2 = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+            line2.setAttribute('x1', '115'); line2.setAttribute('y1', '10');
+            line2.setAttribute('x2', '190'); line2.setAttribute('y2', '10');
+            svg.appendChild(line1);
+            svg.appendChild(line2);
+        }
+
+        const label = document.createElement('span');
+        label.className = 'yao-label';
+        label.textContent = `${YAO_NAMES[index]}${isYang ? '阳' : '阴'}`;
+
+        div.appendChild(svg);
+        div.appendChild(label);
+        return div;
+    }
+
+    function addYaoToDisplay(value, index) {
+        const yaoLine = createYaoLine(value, index);
+        hexagramDisplay.insertBefore(yaoLine, hexagramDisplay.firstChild);
+        setTimeout(() => yaoLine.classList.add('visible'), 50);
+    }
+
+    function createParticle(x, y, color) {
+        const p = document.createElement('div');
+        p.className = 'particle';
+        p.style.cssText = `left:${x}px;top:${y}px;width:8px;height:8px;background:${color};animation:particleRise 1s ease-out forwards;`;
+        document.body.appendChild(p);
+        setTimeout(() => p.remove(), 1000);
+    }
+
+    function spawnParticles(x, y, count = 10) {
+        const colors = ['#d4a017', '#c41e3a', '#1a1a1a'];
+        for (let i = 0; i < count; i++) {
+            setTimeout(() => {
+                const ox = x + (Math.random() - 0.5) * 50;
+                const oy = y + (Math.random() - 0.5) * 50;
+                createParticle(ox, oy, colors[Math.floor(Math.random() * colors.length)]);
+            }, i * 50);
+        }
+    }
+
+    // ========== DeepSeek API ==========
+    async function getInterpretation(hexagram, changedHex, changingLines) {
+        // 清理 API Key，移除非 ASCII 字符和空白
+        const rawKey = localStorage.getItem('deepseek_api_key');
+        const apiKey = rawKey ? rawKey.trim().replace(/[^\x00-\x7F]/g, '') : null;
+        if (!apiKey) {
+            let result = `## ${hexagram.title}\n\n**卦辞：** ${hexagram.judgment}\n\n`;
+            if (hexagram.lines && changingLines.length > 0) {
+                result += '**变爻：**\n';
+                changingLines.forEach(i => {
+                    result += `- ${YAO_NAMES[i]}爻：${hexagram.lines[i]}\n`;
+                });
+            }
+            result += '\n*请配置 API Key 以获取 AI 解读*';
+            return result;
+        }
+
+        let linesText = '';
+        if (hexagram.lines && changingLines.length > 0) {
+            linesText = '\n变爻爻辞：\n' + changingLines.map(i => `${YAO_NAMES[i]}爻：${hexagram.lines[i]}`).join('\n');
+        }
+
+        const prompt = `你是一位精通易经的国学大师。请为以下卦象提供解读：
+
+本卦：${hexagram.title}（第${hexagram.number}卦）
+卦辞：${hexagram.judgment}${linesText}
+${changedHex ? `变卦：${changedHex.title}（第${changedHex.number}卦）\n变卦卦辞：${changedHex.judgment}` : '无变爻'}
+
+请从以下角度解读：
+1. 卦象总论
+2. 事业运势
+3. 感情姻缘
+4. 行动建议`;
+
+        try {
+            const res = await fetch('https://api.deepseek.com/chat/completions', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
+                body: JSON.stringify({
+                    model: 'deepseek-chat',
+                    messages: [{ role: 'user', content: prompt }],
+                    stream: false
+                })
+            });
+            const data = await res.json();
+            console.log('API Response:', data);
+            // 检查 API 错误响应
+            if (data.error) {
+                return `## ${hexagram.title}\n\n**卦辞：** ${hexagram.judgment}\n\n*API 错误: ${data.error.message || JSON.stringify(data.error)}*`;
+            }
+            if (!res.ok) {
+                return `## ${hexagram.title}\n\n**卦辞：** ${hexagram.judgment}\n\n*HTTP ${res.status}: ${JSON.stringify(data)}*`;
+            }
+            const content = data.choices?.[0]?.message?.content;
+            if (content) {
+                return content;
+            }
+            // 显示完整响应以便调试
+            return `## ${hexagram.title}\n\n**卦辞：** ${hexagram.judgment}\n\n*API 响应异常:*\n\`\`\`json\n${JSON.stringify(data, null, 2)}\n\`\`\``;
+        } catch (e) {
+            return `## ${hexagram.title}\n\n**卦辞：** ${hexagram.judgment}\n\n*API 请求失败: ${e.message}*`;
+        }
+    }
+
+    // ========== 状态机 ==========
+    function setState(newState) {
+        gameState.currentState = newState;
+        updateUI();
+    }
+
+    function updateUI() {
+        const state = gameState.currentState;
+        progressContainer.style.display = state === 'SHAKING' ? 'block' : 'none';
+        coinsContainer.style.display = ['IDLE', 'INTRO', 'SHAKING'].includes(state) ? 'flex' : 'none';
+
+        const messages = {
+            'IDLE': '张开手掌，开启问卦之旅',
+            'INTRO': '握拳并摇动，开始掷卦',
+            'SHAKING': `第 ${gameState.currentYaoIndex + 1} 爻 - 摇动手掌掷铜钱`,
+            'REVEALING': '卦象生成中...',
+            'INTERPRETING': '正在解读卦象...'
+        };
+        statusEl.textContent = messages[state] || '';
+    }
+
+    async function processHandResults(results) {
+        if (!results.multiHandLandmarks?.length) {
+            gameState.handLandmarks = null;
+            handCursor.style.display = 'none';
+            return;
+        }
+
+        const landmarks = results.multiHandLandmarks[0];
+        gameState.prevHandLandmarks = gameState.handLandmarks;
+        gameState.handLandmarks = landmarks;
+
+        // 更新手势光标
+        const wrist = landmarks[0];
+        handCursor.style.display = 'block';
+        handCursor.style.left = `${(1 - wrist.x) * window.innerWidth}px`;
+        handCursor.style.top = `${wrist.y * window.innerHeight}px`;
+
+        const state = gameState.currentState;
+
+        if (state === 'IDLE' && isOpenPalm(landmarks)) {
+            gameState.palmHoldProgress += 0.05;
+            if (gameState.palmHoldProgress >= 1) {
+                gameState.palmHoldProgress = 0;
+                setState('INTRO');
+            }
+        } else if (state === 'INTRO' && isFist(landmarks)) {
+            setState('SHAKING');
+            gameState.shakeProgress = 0;
+        } else if (state === 'SHAKING') {
+            if (isFist(landmarks) && detectShake(landmarks, gameState.prevHandLandmarks)) {
+                gameState.shakeProgress += 0.08;
+                progressBar.style.width = `${gameState.shakeProgress * 100}%`;
+
+                if (gameState.shakeProgress >= 1) {
+                    await performThrow();
+                }
+            }
+        }
+    }
+
+    async function performThrow() {
+        const coinValues = [0,1,2].map(() => Math.random() < 0.5 ? 2 : 3);
+        const yaoValue = coinValues.reduce((a, b) => a + b, 0);
+
+        await flipCoins(coinValues);
+        spawnParticles(window.innerWidth / 2, window.innerHeight / 2);
+
+        gameState.yaoList.push(yaoValue);
+        addYaoToDisplay(yaoValue, gameState.currentYaoIndex);
+        gameState.currentYaoIndex++;
+        gameState.shakeProgress = 0;
+        progressBar.style.width = '0%';
+
+        if (gameState.currentYaoIndex >= 6) {
+            await revealHexagram();
+        } else {
+            statusEl.textContent = `第 ${gameState.currentYaoIndex + 1} 爻 - 继续摇动`;
+        }
+    }
+
+    async function revealHexagram() {
+        setState('REVEALING');
+        gameState.hexagram = calculateHexagram(gameState.yaoList);
+        const changed = calculateChangedHexagram(gameState.yaoList);
+        gameState.changedHexagram = changed.hexagram;
+        gameState.changingLines = changed.changingLines;
+
+        hexagramName.textContent = gameState.hexagram.name;
+        hexagramName.classList.add('visible');
+        hexagramTitle.textContent = gameState.hexagram.title;
+
+        if (changed.changingLines.length > 0 && changed.hexagram) {
+            changedHexagramEl.style.display = 'block';
+            changedHexagramEl.innerHTML = `<strong>变卦：</strong>${changed.hexagram.title}`;
+        }
+
+        seal.classList.add('visible');
+        setTimeout(() => showInterpretation(), 1500);
+    }
+
+    async function showInterpretation() {
+        setState('INTERPRETING');
+        modal.style.display = 'block';
+        modalContent.innerHTML = '<p>正在获取解读...</p>';
+
+        const text = await getInterpretation(
+            gameState.hexagram,
+            gameState.changedHexagram,
+            gameState.changingLines
+        );
+        modalContent.innerHTML = marked.parse(text);
+    }
+
+    function resetGame() {
+        gameState.yaoList = [];
+        gameState.currentYaoIndex = 0;
+        gameState.hexagram = null;
+        gameState.changedHexagram = null;
+        gameState.changingLines = [];
+        gameState.shakeProgress = 0;
+        hexagramDisplay.innerHTML = '';
+        hexagramName.textContent = '';
+        hexagramName.classList.remove('visible');
+        hexagramTitle.textContent = '';
+        changedHexagramEl.style.display = 'none';
+        seal.classList.remove('visible');
+        modal.style.display = 'none';
+        setState('IDLE');
+    }
+
+    // ========== 初始化 ==========
+    async function init() {
+        loadStatus.textContent = '初始化摄像头...';
+
+        // 事件监听
+        $('close-modal').onclick = resetGame;
+        $('settings-btn').onclick = () => {
+            $('api-key-input').value = localStorage.getItem('deepseek_api_key') || '';
+            settingsModal.style.display = 'block';
+        };
+        $('close-settings-btn').onclick = () => settingsModal.style.display = 'none';
+        $('save-api-btn').onclick = () => {
+            localStorage.setItem('deepseek_api_key', $('api-key-input').value);
+            settingsModal.style.display = 'none';
+        };
+
+        // 初始化 MediaPipe Hands
+        const hands = new Hands({
+            locateFile: file => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+        });
+
+        hands.setOptions({
+            maxNumHands: 1,
+            modelComplexity: 1,
+            minDetectionConfidence: 0.7,
+            minTrackingConfidence: 0.5
+        });
+
+        hands.onResults(processHandResults);
+
+        // 启动摄像头
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
+            webcam.srcObject = stream;
+            await webcam.play();
+
+            loadStatus.textContent = '加载手势识别模型...';
+
+            const camera = new Camera(webcam, {
+                onFrame: async () => await hands.send({ image: webcam }),
+                width: 640,
+                height: 480
+            });
+            await camera.start();
+
+            loader.style.display = 'none';
+            setState('IDLE');
+        } catch (e) {
+            loadStatus.textContent = `摄像头启动失败: ${e.message}`;
+            console.error(e);
+        }
+    }
+
+    // 墨晕背景
+    function initInkWash() {
+        const canvas = $('ink-wash-bg');
+        const ctx = canvas.getContext('2d');
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+
+        function draw() {
+            ctx.fillStyle = 'rgba(245, 240, 230, 0.02)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            for (let i = 0; i < 3; i++) {
+                const x = Math.random() * canvas.width;
+                const y = Math.random() * canvas.height;
+                const r = Math.random() * 100 + 50;
+                const gradient = ctx.createRadialGradient(x, y, 0, x, y, r);
+                gradient.addColorStop(0, 'rgba(26, 26, 26, 0.03)');
+                gradient.addColorStop(1, 'rgba(26, 26, 26, 0)');
+                ctx.fillStyle = gradient;
+                ctx.beginPath();
+                ctx.arc(x, y, r, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            requestAnimationFrame(draw);
+        }
+        draw();
+    }
+
+    window.addEventListener('resize', () => {
+        const canvas = $('ink-wash-bg');
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+    });
+
+    initInkWash();
+    init();
+    </script>
+</body>
+</html>
